@@ -1,0 +1,27 @@
+# 로봇 에셋: K1만 올림
+robots/*
+!robots/K1/
+robots/K1/*
+!robots/K1/K1_22dof.xml
+!robots/K1/meshes/
+
+# Booster 저장소에 원래 있던 것
+motions/
+src/
+pyproject.toml
+setup.cfg
+.git_booster/
+
+# 작업용
+backup_orig/
+NEXT_TASKS.md
+
+# 데이터, 결과물
+*.csv
+*.mp4
+*.mov
+*.avi
+__pycache__/
+venv/
+env/
+.venv/
