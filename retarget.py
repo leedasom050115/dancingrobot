@@ -40,7 +40,8 @@ ELBOW_SWITCH = 0.5    # 팔꿈치 출발값으로 푼 답은 오차가 이 비�
 
 SPIKE = np.radians(45)        # 팔 관절이 한 프레임에 이보다 크게 바뀌면 "튐"
 SPIKE_SPEED = np.radians(20)  # 튐을 나눠서 넘어갈 때 프레임당 최대 변화
-SPIKE_REG = 1.0               # 튐 구간을 다시 풀 때 직선 경로에서 멀어지는 벌점 세기
+SPIKE_REG = 3.0               # 튐 구간을 다시 풀 때 직선 경로에서 멀어지는 벌점 세기
+SPIKE_TRIES = 3               # 같은 튐을 다시 푸는 최대 횟수 (풀 때마다 구간을 두 배로 넓힘)
 
 FOOT_CONTACT = 0.02   # 발바닥이 바닥에서 이 높이(m) 안이면 "디딘 발"
 FOOT_PULL = 0.002     # 발 고정 중 원래 이동 경로 쪽으로 당기는 최대 거리 (프레임당, m)
@@ -225,15 +226,16 @@ def smooth_jumps(robot, out, targets, hand):
     for s in SIDES:
         names = [f"{s}_{k}" for k in keys]
         idx = [robot.names.index(k) for k in names]
-        tried = set()                       # 이미 다시 푼 튐 (다시 풀어도 남는 튐에서 계속 도는 것 방지)
+        tries = {}                          # 튐 위치별 다시 푼 횟수 (안 풀리는 튐에서 계속 도는 것 방지)
         while True:                         # 고친 구간 옆에 새 튐이 생길 수 있어서 반복
             step = np.abs(np.diff(out[:, idx], axis=0)).max(axis=1)
-            spikes = [k for k in np.flatnonzero(step > SPIKE) if 0 < k < F - 2 and k not in tried]
+            spikes = [k for k in np.flatnonzero(step > SPIKE) if 0 < k < F - 2 and tries.get(k, 0) < SPIKE_TRIES]
             if not spikes:
                 break
             k = spikes[0]                   # 프레임 k -> k+1 사이에서 튐
-            tried.add(k)
-            h = int(np.ceil(step[k] / SPIKE_SPEED / 2))
+            # 한 번에 안 풀리면 구간을 두 배씩 넓혀서 더 천천히 넘어가게
+            h = int(np.ceil(step[k] / SPIKE_SPEED / 2)) * 2 ** tries.get(k, 0)
+            tries[k] = tries.get(k, 0) + 1
             a, b = max(1, k + 1 - h), min(F - 2, k + h)     # 첫 / 마지막 프레임은 구간 끝점으로만 씀
             qa, qb = out[a - 1, idx].copy(), out[b + 1, idx].copy()
             for f in range(a, b + 1):
