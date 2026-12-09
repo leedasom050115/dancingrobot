@@ -9,28 +9,58 @@ Python 3.10, `numpy`, `scipy`, `mujoco` (테스트 버전: numpy 1.26.4, scipy 1
 
 ```bash
 pip install numpy scipy mujoco
+python retarget.py sample4_data.csv      # 변환 후 MuJoCo 뷰어에서 반복 재생
 ```
 
-로봇 모델을 상대 경로(`robots/K1/K1_22dof.xml`)로 읽기 때문에 **이 폴더에서** 실행해야 합니다.
+- 로봇 모델을 상대 경로(`robots/K1/K1_22dof.xml`)로 읽기 때문에 **이 폴더에서** 실행해야 합니다.
+- 명령행 옵션은 없습니다. 재생 방식과 각 단계의 세기는 파일 맨 위 상수로 바꿉니다 (`PHYSICS = True`면 물리 재생).
+- 샘플 CSV와 영상은 `.gitignore`로 레포에 올리지 않습니다. 따로 공유합니다.
 
-```bash
-python retarget.py sample1_data.csv                     # 변환 후 키네마틱 재생 (반복)
-python retarget.py sample1_data.csv --save joints.csv   # 결과 CSV도 저장
-python retarget.py sample1_data.csv --physics           # 물리 재생 (몸통 고정 + PD)
-python retarget.py sample1_data.csv --physics --headless  # 뷰어 없이 추종 오차만 출력
-python retarget.py sample1_data.csv --once              # 반복 없이 한 번만 재생
-python retarget.py sample1_data.csv --sigma 0           # 떨림 줄이기 끄기 (기본 1.0)
+## 처리 순서 (`retarget.py`)
 
-python BoosterK1.py play joints.csv                     # 저장한 결과 재생
-python BoosterK1.py info                                # 관절 이름·범위
-python BoosterK1.py show                                # T-pose + 관절 축
+| 단계 | 함수 | 하는 일 | 주요 상수 |
+|---|---|---|---|
+| 0. 입력 정리 | `parse.read_mediapipe` | 좌표 스무딩, 가려진 관절은 더 강하게 스무딩, 화면 좌표와 깊이로 몸 이동 계산 | `SIGMA`, `SIGMA_HIDDEN` |
+| 1. 프레임별 최적화 | `convert` | 팔다리 두 마디 방향을 사람과 맞춤. 팔은 손끝 위치도 같이 맞춤. 발바닥은 바닥과 평행, 머리는 얼굴 방향 | `W_HAND`, `PRIOR`, `REG` |
+| 2. 팔 튐 정리 | `smooth_jumps` | 팔 관절이 한 프레임에 45° 넘게 바뀐 곳을 앞뒤 프레임에 나눠 넘어가게 다시 풂 | `SPIKE`, `SPIKE_REG`, `SPIKE_TRIES` |
+| 3. 팔 떨림 줄이기 | `smooth_arms` | 팔 관절각을 시간 방향으로 스무딩 (떨림 대부분이 MediaPipe 입력에서 옴) | `ARM_SIGMA` (0이면 끔) |
+| 4. 발 고정 | `foot_lock` | 디딘 발이 미끄러지거나 제자리에서 돌지 않게 몸통 위치와 다리를 고침. 몸을 크게 돌 때는 발로 천천히 피벗 | `FOOT_CONTACT`, `FOOT_PULL`, `YAW_PULL`, `YAW_RELEASE` |
+| 5. 속도 제한 | `limit_speed` | 실제 K1 관절 속도 한계보다 빠른 곳을 한계 속도로 늦춤 | `MAX_SPEED` |
+
+모든 프레임을 먼저 변환한 뒤 재생합니다. 그래서 재생 속도가 일정하고, 앞뒤 프레임을 쓰는 처리(2~5단계)가 가능합니다.
+
+## 실행 로그 읽는 법
+
+```
+[가려짐] visibility < 0.5 인 값 317개 (3.2%) -> 강하게 스무딩해서 사용
+[점프] 0.2~0.3s, 2.1~2.3s, 5.3~5.4s, 6.3~6.4s
+[튐] 팔 관절이 한 프레임에 45도 넘게 바뀐 곳 19군데를 나눠서 넘어가게 함 (이제 한 프레임 최대 변화 41도)
+[팔 떨림] 팔 관절 떨림 5.90도 -> 4.66도 (한 프레임 최대 변화 28도)
+[발 고정] 디딘 발 미끄러짐 프레임당 11.9 mm -> 2.2 mm, 발끝 방향 변화 프레임당 3.16도 -> 1.77도, ...
+[속도] K1 관절 속도 한계를 넘은 곳 5개를 한계 속도로 늦춤 (head_yaw 3, left_knee_pitch 1, right_knee_pitch 1)
 ```
 
-## CSV 형식
+| 줄 | 확인할 것 |
+|---|---|
+| `[가려짐]` | 비율이 높을수록(약 20% 이상) 팔이 뭉개지거나 늦게 따라올 수 있음 |
+| `[점프]` | 원본 영상에서 실제로 뛴 시간과 맞는지 |
+| `[튐]` | 처리 후 한 프레임 최대 변화가 45° 아래인지 |
+| `[발 고정]` | 미끄러짐과 발끝 방향 변화가 둘 다 줄었는지 |
+| `[속도]` | 격한 춤일수록 숫자가 커짐. 많으면 실제 로봇이 따라가기 어려운 구간이 많다는 뜻 |
 
-### 입력 (MediaPipe)
+## 현재 결과 (샘플 3개)
 
-한 행에 프레임 하나의 관절 하나가 들어갑니다. 즉 프레임마다 33행이고, 쓰는 열은 다음과 같습니다(다른 열은 무시합니다).
+| | sample1 BAD | sample2 강남스타일 | sample4 Tell Me |
+|---|---|---|---|
+| 팔 튐 (45° 넘는 곳 → 처리 후 최대 변화) | 6곳 → 44° | 0곳 → 41° | 19곳 → 41° |
+| 팔 떨림 | 4.36° → 3.35° | 3.99° → 3.21° | 5.90° → 4.66° |
+| 디딘 발 미끄러짐 (프레임당) | 8.7 → 2.2 mm | 17.1 → 2.0 mm | 11.9 → 2.2 mm |
+| 디딘 발 끝 방향 변화 (프레임당) | 2.32° → 1.21° | 4.83° → 2.39° | 3.16° → 1.77° |
+| 속도 한계 넘은 곳 | 0 | 3 (무릎) | 5 (머리 3, 무릎 2) |
+
+## CSV 입력 형식 (MediaPipe)
+
+한 행에 프레임 하나의 관절 하나가 들어갑니다. 즉 프레임마다 33행이고, 쓰는 열은 다음과 같습니다 (다른 열은 무시합니다).
 
 | 열 | 내용 |
 |---|---|
@@ -42,22 +72,18 @@ python BoosterK1.py show                                # T-pose + 관절 축
 | `visibility` | 0~1 (낮으면 가려진 관절로 보고 더 강하게 스무딩) |
 | `hip_center_depth` | 카메라에서 골반 가운데까지의 깊이 (m). **모든 행에 있어야 함** |
 
-### 출력 (`--save`, BoosterK1.py 형식)
-
-`frame, timestamp_ms, root_pos_x, root_pos_y, root_pos_z, root_quat_x, root_quat_y, root_quat_z, root_quat_w`에 이어 관절 22개(rad)가 옵니다.
-`motions/K1/*.csv` 공식 예제와 같은 형식이고, `BoosterK1.py`는 헤더 이름으로 열을 찾습니다.
-
 ## 파일별 역할
 
 | 파일 | 역할 |
 |---|---|
-| `parse.py` | **입력.** MediaPipe CSV를 읽고 스무딩한 뒤 사람의 화면 속 이동을 계산합니다. `read_mediapipe()`가 `(times, pts, track)`을 돌려주며, 입력 방식을 바꿀 때는 이 반환 형식만 지키면 됩니다. |
-| `retarget.py` | **리타게팅 (실행 파일).** 팔·다리·발목 최적화, 머리 각도, 몸통 위치·회전, 이동·점프 처리를 하고 결과를 저장하거나 재생합니다. |
-| `k1_model.py` | K1 모델 도구입니다. 관절각을 넣으면 관절·손끝 위치를 돌려줍니다. |
-| `BoosterK1.py` | 재생기입니다. 키네마틱/물리 재생과 CSV 읽기를 맡고, 단독으로도 실행할 수 있습니다. |
-
-튜닝 상수(`SIGMA_HIDDEN`, `PRIOR`, `JUMP_THR`, `JUMP_WINDOW` 등)는 각 파일 맨 위에 있습니다.
+| `parse.py` | **입력.** MediaPipe CSV를 읽고 스무딩한 뒤 사람의 화면 속 이동을 계산합니다. `read_mediapipe()`가 `(times, pts, track)`을 돌려주며, 입력 방식(웹캠 등)을 바꿀 때는 이 반환 형식만 지키면 `retarget.py`는 그대로 씁니다. |
+| `retarget.py` | **리타게팅 (실행 파일).** 위 처리 순서 1~5단계와 몸통 위치·회전, 이동·점프 처리를 하고 재생기를 부릅니다. |
+| `k1_model.py` | K1 모델 도구입니다. 관절각을 넣으면 관절·손끝 위치와 발 방향을 돌려줍니다. 몸통은 공중에 고정한 모델입니다. |
+| `BoosterK1.py` | 재생기입니다. `play_kinematic`(자세를 그대로 보여줌)과 `play_physics`(PD 제어로 물리 재생, 몸통 고정)를 제공합니다. |
 
 ## 로봇 모델
 
-`robots/`, `motions/`, `src/`는 [BoosterRobotics/booster_assets](https://github.com/BoosterRobotics/booster_assets) (MIT, `LICENSE`)의 파일입니다.
+`robots/`는 [BoosterRobotics/booster_assets](https://github.com/BoosterRobotics/booster_assets) (MIT, `LICENSE`)의 파일입니다.
+관절 속도 한계(`MAX_SPEED`)는 같은 저장소의 `robots/K1/K1_22dof.urdf`에 있는 `<limit velocity>` 값입니다 (XML에는 없음).
+
+K1 XML의 이름 주의: `elbow_pitch` = 실제로는 위팔 비틀기, `elbow_yaw` = 실제로는 팔꿈치 굽힘.

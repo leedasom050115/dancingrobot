@@ -28,6 +28,7 @@ class K1:
             spec.body(f"{side}_elbow_yaw_link").add_site(name=f"{side}_hand", pos=HAND_OFFSET[side])
         self.m = spec.compile()
         self.d = mujoco.MjData(self.m)
+        self._ids = {}                              # (종류, 이름) -> MuJoCo 번호
 
         self.names = []                             # 관절 이름 ('aa' 제거). 결과 배열의 열 순서
         self.adr, self.lo, self.hi = {}, {}, {}     # 이름 -> qpos 주소 / 최소 / 최대 각도
@@ -52,14 +53,20 @@ class K1:
         self.sh_mid = (self.anchor("left_shoulder_roll_joint") + self.anchor("right_shoulder_roll_joint")) / 2
 
     def bid(self, name):
-        return mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_BODY, name)
+        if ("body", name) not in self._ids:     # 이름 -> 번호 찾기는 최적화 중 수십만 번 불려서 한 번 찾은 값은 저장
+            self._ids["body", name] = mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_BODY, name)
+        return self._ids["body", name]
 
     def jid(self, key):
-        for cand in (key, "aa" + key):
-            j = mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_JOINT, cand)
-            if j >= 0:
-                return j
-        raise KeyError(key)
+        if ("joint", key) not in self._ids:
+            for cand in (key, "aa" + key):
+                j = mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_JOINT, cand)
+                if j >= 0:
+                    self._ids["joint", key] = j
+                    break
+            else:
+                raise KeyError(key)
+        return self._ids["joint", key]
 
     def anchor(self, key):
         """관절의 현재 위치. set() 뒤에 불러야 바뀐 자세가 반영된다."""
@@ -68,8 +75,14 @@ class K1:
     def point(self, name):
         """'left_hand' / 'right_hand'는 손 끝 site, 그 외는 관절 위치."""
         if name.endswith("_hand"):
-            return self.d.site_xpos[mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_SITE, name)]
+            if ("site", name) not in self._ids:
+                self._ids["site", name] = mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_SITE, name)
+            return self.d.site_xpos[self._ids["site", name]]
         return self.anchor(name)
+
+    def sole_axes(self, side):
+        """발(ankle_roll_link)의 방향 3x3 (몸통 기준). 열 0 = 발끝 방향, 열 2 = 발바닥 법선."""
+        return self.d.xmat[self.bid(f"{side}_ankle_roll_link")].reshape(3, 3)
 
     def set(self, q):
         """{관절 이름: 각도(rad)}를 넣고 정기구학으로 모든 부품 위치를 다시 계산. 일부 관절만 넣어도 된다."""
