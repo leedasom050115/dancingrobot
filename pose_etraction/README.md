@@ -1,9 +1,9 @@
 # Dance Pose Extraction Pipeline
 
-**웹캠 또는 MP4 → MediaPipe Pose → 33개 관절 좌표 → CSV/JSONL + 스켈레톤 영상**을 추출하는 연구용 코드입니다.
+**웹캠 또는 MP4 → MediaPipe Pose → 33개 관절 좌표 → CSV/JSONL + 스켈레톤 영상**을 추출하는 코드입니다.
 
-> **현재 범위:** Depth Anything 및 로봇 관절 매핑은 포함되어 있지 않습니다. `mediapipe_z`와 `world_z`는 MediaPipe 자체의 3D 추정치로, Depth Anything 깊이맵 결과가 아닙니다.
-
+> **입력 및 출력 폴더:** 아래 프로젝트 구조에 input, output폴더가 되어있는데 현재는 비어있으므로 비디오로 테스트를 하고 싶다면, input폴더를 만들어 샘플 비디오를 넣으면 됩니다
+> 
 ## 프로젝트 구조
 
 ```text
@@ -33,13 +33,9 @@ python -m pip install -r requirements.txt
 
 ## 실행
 
-**원격 PC에서 안전하게 30프레임 테스트** (미리보기 기본 OFF):
 
-```powershell
-python total_pipeline.py --source webcam --width 320 --max-frames 30
-```
 
-**웹캠 화면을 보면서 30초 테스트** (로컬 PC 권장):
+**웹캠** :
 
 ```powershell
 python total_pipeline.py --source webcam --width 320 --max-frames 0 --max-seconds 30 --preview
@@ -66,10 +62,6 @@ python total_pipeline.py --source input/sample3_10sec.mp4 --max-frames 60
 
 웹캠 촬영 시 사람 검출에 실패한 프레임도 데이터에 남으며, 추적 데이터가 없는 관절 필드는 빈 값으로 기록됩니다.
 
-## 주의사항
-
-- 웹캠 화면이 검게 나오면 먼저 연구실 PC의 **Windows 카메라 앱**에서 카메라가 정상인지 확인하세요. 원격 PC의 카메라는 원격 접속 노트북의 카메라와 다를 수 있습니다.
-- 원격 접속 중에는 먼저 짧은 실행 제한 및 미리보기 OFF 설정을 권장합니다.
-- GitHub에는 **input 영상 및 output 결과를 업로드하지 마세요**. `.gitignore`는 git 기반 업로드에 적용되며, 웹 화면에서 수동으로 파일을 선택해 업로드할 경우에는 원하지 않는 파일을 직접 제외해야 합니다.
+ git 기반 업로드에 적용되며, 웹 화면에서 수동으로 파일을 선택해 업로드할 경우에는 원하지 않는 파일을 직접 제외해야 합니다.
 - 포함된 `pose_landmarker_full.task` 모델의 재배포·공개 조건을 확인하고 처음에는 **Private** 저장소에 올리세요.
 - 연구실 PC 웹캠 실측 FPS나 실제 동작 안정성은 아직 검증되지 않았습니다.
